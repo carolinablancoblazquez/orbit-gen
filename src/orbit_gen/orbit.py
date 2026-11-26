@@ -36,6 +36,10 @@ class Orbit:
             Monodromy matrix (state transition matrix over one full period) of
             shape (6, 6). None until `propagate(monodromy=True)` is called,
             unless set by `Family` during continuation.
+        stms (ndarray or None):
+            State transition matrices of shape (N, 6, 6), mapping
+            perturbations from the initial state to each time in `times`.
+            None until `propagate(monodromy=True)` is called.
     """
 
     def __init__(
@@ -57,6 +61,7 @@ class Orbit:
         self.states = None
         self.times = None
         self.monodromy = None
+        self.stms = None
 
     @property
     def period_days(self) -> float:
@@ -108,6 +113,7 @@ class Orbit:
                 np.append(self._free_var, stm_identity), self.mu_star
             )
             self.states = states[:, 0:6]
+            self.stms = states[:, 6:].reshape(-1, 6, 6)
             self.monodromy = np.reshape(states[-1, 6:], (6, 6))
         else:
             self.states, self.times = eom.propagate(self._free_var, self.mu_star)
