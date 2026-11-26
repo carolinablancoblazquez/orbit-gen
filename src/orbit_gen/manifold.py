@@ -139,8 +139,8 @@ class Manifold:
                 the selected eigenpair does not satisfy the requested
                 stability condition.
         """
-        if self.orbit.monodromy is None:
-            self.orbit.propagate(monodromy=True)
+        seed_times = np.linspace(0, self.orbit.period, self.n_seeds, endpoint=False)
+        self.orbit.propagate(monodromy=True, sample_times=seed_times)
 
         eigenvalues, eigenvectors = np.linalg.eig(self.orbit.monodromy)
 
