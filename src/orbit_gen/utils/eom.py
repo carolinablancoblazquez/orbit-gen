@@ -79,7 +79,7 @@ def cr3bp_eom(t, w, mu_star):
     return dw
 
 
-def propagate(free_var, mu_star, dense=True, r_min=None):
+def propagate(free_var, mu_star, dense=True, r_min=None, sample_times=None):
     """Integrate the CR3BP equations of motion over one full orbital period
 
     Performs numerical propagation of the CR3BP dynamics using the provided
@@ -101,6 +101,10 @@ def propagate(free_var, mu_star, dense=True, r_min=None):
             If given, stop the integration and raise RuntimeError when the
             trajectory comes closer than r_min (DU) to the secondary body. Near
             the body's centre the integrator would otherwise crawl.
+        sample_times (array_like, optional):
+            Additional times in canonical time units (TU) at which to evaluate the 
+            state and, if included, the STM. These times must lie within [0, T]. 
+            Requires dense=True.
 
     Returns:
         states (ndarray):
@@ -112,7 +116,22 @@ def propagate(free_var, mu_star, dense=True, r_min=None):
     Raises:
         RuntimeError:
             If the integration fails or comes within r_min of the secondary.
+        ValueError:
+            If sample_times is provided with dense=False or contains
+            non-finite values or times outside [0, T].
     """
+    if sample_times is not None:
+        if not dense:
+            raise ValueError("sample_times requires dense=True.")
+
+        sample_times = np.asarray(sample_times, dtype=float)
+
+        if (
+            not np.all(np.isfinite(sample_times))
+            or np.any(sample_times < 0)
+            or np.any(sample_times > free_var[3])
+        ):
+            raise ValueError("sample_times must lie within [0, T].")
 
     if len(free_var) > 4:
         x0 = np.append(
@@ -154,6 +173,9 @@ def propagate(free_var, mu_star, dense=True, r_min=None):
     times = np.append(
         np.linspace(sol.t[:-1], sol.t[1:], 8, endpoint=False).T.ravel(), sol.t[-1]
     )
+    if sample_times is not None:
+        times = np.union1d(times, sample_times)
+    
     return sol.sol(times).T, times
 
 

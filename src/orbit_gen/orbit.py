@@ -97,7 +97,7 @@ class Orbit:
 
         return eom.jacobi_constant(pos, vel, self.mu_star)
 
-    def propagate(self, monodromy: bool = False):
+    def propagate(self, monodromy: bool = False, sample_times=None):
         """Integrate the trajectory for one full period.
 
         Stores results in self.states and self.times.
@@ -106,17 +106,21 @@ class Orbit:
             monodromy (bool, optional):
                 If True, also integrate the state transition matrix and store
                 Phi(T, 0) in self.monodromy.
+            sample_times (array_like, optional):
+                Additional times in TU at which the trajectory and, if requested, 
+                the STM are evaluated.
         """
         if monodromy:
             stm_identity = np.reshape(np.eye(6), (1, 36))[0]
             states, self.times = eom.propagate(
-                np.append(self._free_var, stm_identity), self.mu_star
+                np.append(self._free_var, stm_identity), self.mu_star, sample_times=sample_times
             )
             self.states = states[:, 0:6]
             self.stms = states[:, 6:].reshape(-1, 6, 6)
             self.monodromy = np.reshape(states[-1, 6:], (6, 6))
         else:
-            self.states, self.times = eom.propagate(self._free_var, self.mu_star)
+            self.states, self.times = eom.propagate(self._free_var, self.mu_star, sample_times=sample_times)
+            self.stms = None
 
     def plot(self, ax=None, **kwargs):
         """Plot the orbit in 3D
