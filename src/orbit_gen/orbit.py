@@ -1,8 +1,11 @@
 import astropy.units as u
 import numpy as np
+import spiceypy as spice
 
-from orbit_gen.setup.system_config import CanonicalUnits
 from orbit_gen.utils import eom, units
+from orbit_gen.setup.presets import PRESETS
+from orbit_gen.setup.kernels import ensure_kernels
+from orbit_gen.setup.system_config import (EM_SYSTEM, SE_SYSTEM, CanonicalUnits)
 
 
 class Orbit:
@@ -196,4 +199,159 @@ class Orbit:
         return (
             f"Orbit(x0={self.x0:.6f}, z0={self.z0:.6f}, "
             f"vy0={self.vy0:.6f}, T={self.period:.6f})"
+        )
+
+    @staticmethod
+    def _correct_symmetric_orbit(X, mu_star, r_secondary, *, max_iter, eps, verbose=False):
+        """Correct a symmetric CR3BP orbit using single shooting.
+
+        Args:
+            X (array_like):
+                Initial free variables [x0, z0, vy0, T/2].
+            mu_star (float):
+                CR3BP mass parameter.
+            r_secondary (float):
+                Radius of the secondary in canonical distance units (DU).
+                Half-period propagation stops within 10% of this radius.
+            max_iter (int):
+                Maximum number of Newton updates.
+            eps (float):
+                Convergence tolerance for the half-period residual norm.
+            verbose (bool):
+                Whether to print the residual and condition number for each update.
+
+        Returns:
+            X (ndarray):
+                Final free variables [x0, z0, vy0, T/2].
+            error (float):
+                Residual norm at the returned X, or infinity if propagation
+                fails or the residual is non-finite.
+            stm_half_T (ndarray or None):
+                STM at the returned half-period, or None if evaluation fails.
+        """
+        X = np.array(X, dtype=float, copy=True)
+        stm_identity = np.eye(6).ravel()
+
+        for i in range(max_iter + 1):
+            X_full = np.append(X, stm_identity).tolist()
+
+            try:
+                Fx, state_half_T, stm_half_T = eom.constraint(
+                    X_full, mu_star, r_min=0.1 * r_secondary
+                )
+            except RuntimeError:
+                return X, np.inf, None
+
+            assert stm_half_T is not None
+            error = np.linalg.norm(Fx)
+
+            if not np.isfinite(error):
+                return X, np.inf, None
+            if error < eps or i == max_iter:
+                return X, error, stm_half_T
+
+            dFx = eom.jacobian(X, mu_star, state_half_T, stm_half_T)
+            normal_matrix = dFx @ dFx.T
+            step_factor = 0.3 if error > 1e-4 else 1.0
+            X = X - step_factor * dFx.T @ (np.linalg.inv(normal_matrix) @ Fx)
+
+            if verbose:
+                print(
+                    f"  iter {i + 1:2d} | error = {error:.3e} | "
+                    f"cond = {np.linalg.cond(normal_matrix):.2e}"
+                )
+
+    @classmethod
+    def from_preset(
+        cls,
+        preset: str,
+        system: str,
+        *,
+        max_iter: int = 100,
+        eps: float = 1e-11,
+        verbose: bool = False,
+    ) -> "Orbit":
+        """Create a differentially corrected CR3BP orbit from a preset.
+
+        Args:
+            preset (str):
+                Name of a preset in PRESETS.
+            system (str):
+                CR3BP system code, either "EM" or "SE".
+            max_iter (int):
+                Maximum number of Newton updates during differential correction.
+            eps (float):
+                Convergence tolerance for the half-period residual norm.
+            verbose (bool):
+                Whether to print differential correction progress.
+
+        Returns:
+            Orbit:
+                Orbit with corrected initial conditions and full period in TU.
+
+        Raises:
+            ValueError:
+                If the system is unsupported or the preset is unavailable
+                for that system.
+            RuntimeError:
+                If differential correction fails or returns an invalid period.
+        """
+        systems = {"EM": EM_SYSTEM, "SE": SE_SYSTEM}
+        if system not in systems:
+            raise ValueError(f"Unsupported system {system!r}. Choose 'EM' or 'SE'.")
+
+        try:
+            ic = PRESETS[preset][system]
+        except KeyError as exc:
+            raise ValueError(
+                f"Preset {preset!r} is unavailable for system {system!r}."
+            ) from exc
+
+        system_config = systems[system]
+        for path in ensure_kernels().values():
+            spice.furnsh(str(path))
+
+        gm_primary = spice.bodvrd(system_config.primary, "GM", 1)[1][0]
+        gm_secondary = spice.bodvrd(system_config.secondary, "GM", 1)[1][0]
+        gm_total = gm_primary + gm_secondary
+        mu_star = gm_secondary / gm_total
+
+        dist_km = system_config.canonical_units.dist_km
+        canonical_units = CanonicalUnits(
+            dist_km=dist_km,
+            time_days=np.sqrt(dist_km**3 / gm_total) / 86400.0,
+        )
+
+        secondary_radius_km = spice.bodvrd(system_config.secondary, "RADII", 3)[1][0]
+        r_secondary = secondary_radius_km / dist_km
+
+        corrected, error, _ = cls._correct_symmetric_orbit(
+            [ic.x0, ic.z0, ic.vy0, ic.half_period],
+            mu_star,
+            r_secondary,
+            max_iter=max_iter,
+            eps=eps,
+            verbose=verbose,
+        )
+
+        if not np.isfinite(error) or error >= eps:
+            raise RuntimeError(
+                f"Differential correction failed for {system}/{preset} "
+                f"with residual {error:.3e}."
+            )
+
+        x0, z0, vy0, half_period = corrected
+        if not np.isfinite(half_period) or half_period <= 0:
+            raise RuntimeError(
+                f"Differential correction returned an invalid half-period "
+                f"for {system}/{preset}."
+            )
+
+        return cls(
+            x0=x0,
+            z0=z0,
+            vy0=vy0,
+            period=2.0 * half_period,
+            mu_star=mu_star,
+            canonical_units=canonical_units,
         )
