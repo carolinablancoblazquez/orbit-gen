@@ -68,9 +68,13 @@ class Manifold:
             Perturbed initial states used to generate the manifold,
             with shape (M, 6), where M depends on the selected branches.
             None until seeds are generated.
+        _sample_times (ndarray):
+            Requested sampling times along the parent orbit in canonical time
+            units (TU). Contains one entry per sampled orbit point.
         seed_times (ndarray or None):
-            Times along the parent orbit corresponding to the seeds.
-            None until seeds are generated.
+            Parent-orbit time in TU for each row of seed_states, in the same order.
+            With branch="both", each sampled time appears twice, once for the
+            positive seed and once for the negative seed.
         states (list[ndarray] or None):
             Propagated manifold trajectories, each of shape (N_i, 6).
             None until propagation is performed.
@@ -93,15 +97,20 @@ class Manifold:
             raise ValueError("kind must be 'stable' or 'unstable'.")
 
         if branch not in ("positive", "negative", "both"):
-            raise ValueError(
-                "branch must be 'positive', 'negative', or 'both'."
-            )
+            raise ValueError("branch must be 'positive', 'negative', or 'both'.")
 
-        if n_seeds < 1:
-            raise ValueError("n_seeds must be positive.")
+        if (isinstance(n_seeds, (bool, np.bool_))
+            or not isinstance(n_seeds, (int, np.integer))
+            or n_seeds < 1):
+            raise ValueError("n_seeds must be a positive integer.")
 
         if not np.isfinite(epsilon) or epsilon <= 0:
             raise ValueError("epsilon must be finite and positive.")
+
+        if eigen_index is not None and (isinstance(eigen_index, (bool, np.bool_))
+            or not isinstance(eigen_index, (int, np.integer))
+            or eigen_index < 0):
+            raise ValueError("eigen_index must be a non-negative integer or None.")
 
         self.orbit = orbit
         self.kind = kind
@@ -123,15 +132,16 @@ class Manifold:
         if self.verbose:
             print(f"\nGenerating {self.kind} manifold from parent orbit.\n")
 
+        self._sample_times = np.linspace(0, self.orbit.period, self.n_seeds, endpoint=False)
         self._setup_eigendirection()
         self._generate_seeds()
 
     def _setup_eigendirection(self):
         """Identify the requested real stable or unstable eigendirection.
 
-        Computes the monodromy matrix if it is not already available,
-        then selects an eigenpair satisfying the requested stability
-        condition.
+        Propagates the parent orbit with monodromy enabled and includes
+        the requested sample times in the output grid. Then selects an
+        eigenpair satisfying the requested stability condition.
 
         Raises:
             ValueError:
@@ -139,8 +149,7 @@ class Manifold:
                 the selected eigenpair does not satisfy the requested
                 stability condition.
         """
-        seed_times = np.linspace(0, self.orbit.period, self.n_seeds, endpoint=False)
-        self.orbit.propagate(monodromy=True, sample_times=seed_times)
+        self.orbit.propagate(monodromy=True, sample_times=self._sample_times)
 
         eigenvalues, eigenvectors = np.linalg.eig(self.orbit.monodromy)
 
@@ -165,11 +174,11 @@ class Manifold:
             )
 
         if self.eigen_index is None:
-        # Automatically select the strongest stable/unstable mode
+            # Automatically select the strongest stable/unstable mode
             if self.kind == "stable":
-                i = indices[np.argmin(np.abs(eigenvalues[indices]))]
+                i = indices[np.argmin(magnitude[indices])]
             else:
-                i = indices[np.argmax(np.abs(eigenvalues[indices]))]
+                i = indices[np.argmax(magnitude[indices])]
         else:
             i = self.eigen_index
             if i not in indices:
@@ -189,16 +198,54 @@ class Manifold:
     def _generate_seeds(self):
         """Generate perturbed initial states along the parent orbit.
 
-        Samples the parent orbit at n_seeds phases, transports the selected
-        eigendirection using the state transition matrix, and applies
-        positive and/or negative perturbations.
+        Samples the parent orbit at n_seeds uniformly spaced
+        times, transports the selected eigendirection using
+        the state transition matrices, and applies positive
+        and/or negative perturbations.
+
+        The transported eigenvectors are normalized using
+        their position components so that epsilon represents
+        the initial position displacement in DU.
 
         Stores results in self.seed_states and self.seed_times.
         """
-        # TODO: Compute the STM history along the parent orbit.
-        # TODO: Sample orbital states and transport the eigenvector.
-        # TODO: Normalize the directions and apply epsilon.
-        raise NotImplementedError
+        indices = np.searchsorted(self.orbit.times, self._sample_times)
+
+        seed_states = []
+        seed_times = []
+
+        for i in indices:
+            state = self.orbit.states[i]
+            stm = self.orbit.stms[i]
+
+            direction = stm @ self.eigenvector
+            norm = np.linalg.norm(direction[:3])
+            if not np.isfinite(norm) or norm == 0:
+                raise ValueError(
+                    "Cannot normalize the transported eigendirection."
+                )
+            direction = direction / norm
+            delta_state = self.epsilon * direction
+
+            # Positive branch
+            if self.branch in ("positive", "both"):
+                seed_states.append(state + delta_state)
+                seed_times.append(self.orbit.times[i])
+
+            # Negative branch
+            if self.branch in ("negative", "both"):
+                seed_states.append(state - delta_state)
+                seed_times.append(self.orbit.times[i])
+
+        self.seed_states = np.array(seed_states)
+        self.seed_times = np.array(seed_times)
+
+        if self.verbose:
+            print(
+                f"Generated {len(self.seed_states)} perturbed "
+                f"initial states from {self.n_seeds} points "
+                f"along the parent orbit.\n"
+            )
 
     def propagate(self, duration: float):
         """Integrate the manifold trajectories for a given duration.
