@@ -9,6 +9,7 @@ from orbit_gen.family import Family
 from orbit_gen.setup.config import RunConfig
 from orbit_gen.setup.system_config import CanonicalUnits
 from orbit_gen.utils import eom, units
+from scipy.integrate import solve_ivp
 
 class Manifold:
     """Stable or unstable manifold of a periodic CR3BP orbit.
@@ -247,28 +248,47 @@ class Manifold:
                 f"along the parent orbit.\n"
             )
 
-    def propagate(self, duration: float):
-        """Integrate the manifold trajectories for a given duration.
+    def propagate(self, duration: float) -> None:
+        """Propagate each manifold seed for the requested duration.
 
-        Stable manifolds are propagated backward in time, while unstable
-        manifolds are propagated forward in time.
+        Stable manifolds are integrated backward in time, and unstable
+        manifolds are integrated forward. Each trajectory starts at zero
+        TU, measured relative to its seed.
 
-        Stores results in self.states and self.times.
+        Results are stored in self.states and self.times. The entry at
+        index i in each list corresponds to self.seed_states[i].
 
         Args:
             duration (float):
-                Positive propagation duration in canonical time units (TU).
+                Finite, positive propagation duration in canonical
+                time units (TU).
+
+        Raises:
+            ValueError:
+                If duration is non-finite or non-positive.
+            RuntimeError:
+                If integration fails for any seed.
         """
         if not np.isfinite(duration) or duration <= 0:
             raise ValueError("duration must be finite and positive.")
 
-        if self.seed_states is None:
-            self._generate_seeds()
+        end_time = -duration if self.kind == "stable" else duration
+        mu_star = self.orbit.mu_star
 
-        # TODO: Propagate each perturbed initial state.
-        # TODO: Support both forward and backward integration.
-        # TODO: Store the resulting trajectories and times.
-        raise NotImplementedError
+        trajectory_states = []
+        trajectory_times = []
+
+        for i, seed_state in enumerate(self.seed_states):
+            try:
+                states, times = eom.propagate_state(seed_state, end_time, mu_star)
+            except RuntimeError as exc:
+                raise RuntimeError(f"Propagation failed for seed {i}: {exc}") from exc
+
+            trajectory_states.append(states)
+            trajectory_times.append(times)
+
+        self.states = trajectory_states
+        self.times = trajectory_times
 
     @property
     def n_trajectories(self) -> int:
