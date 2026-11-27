@@ -278,6 +278,13 @@ class Manifold:
         trajectory_states = []
         trajectory_times = []
 
+        if self.verbose:
+            direction = "backward" if self.kind == "stable" else "forward"
+            print(
+                f"Propagating {len(self.seed_states)} {self.kind} manifold seeds "
+                f"{direction} for {duration:g} TU..."
+            )
+
         for i, seed_state in enumerate(self.seed_states):
             try:
                 states, times = eom.propagate_state(seed_state, end_time, mu_star)
@@ -289,6 +296,9 @@ class Manifold:
 
         self.states = trajectory_states
         self.times = trajectory_times
+
+        if self.verbose:
+            print(f"Propagated {len(self.states)} manifold trajectories.\n")
 
     @property
     def n_trajectories(self) -> int:
