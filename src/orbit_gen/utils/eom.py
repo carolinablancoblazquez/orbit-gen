@@ -178,6 +178,49 @@ def propagate(free_var, mu_star, dense=True, r_min=None, sample_times=None):
     
     return sol.sol(times).T, times
 
+def propagate_state(initial_state, end_time, mu_star):
+    """Integrate a full six-component state using the CR3BP equations of motion.
+
+    The integration starts at time zero. A positive end_time propagates the
+    state forward in time, and a negative end_time propagates it backward.
+
+    Args:
+        initial_state (array_like):
+            Initial state [x, y, z, vx, vy, vz] in the rotating frame.
+            Position components are in canonical distance units (DU), and
+            velocity components are in DU/TU.
+        end_time (float):
+            Signed final time in canonical time units (TU), measured
+            relative to the initial state.
+        mu_star (float):
+            CR3BP mass parameter.
+
+    Returns:
+        states (ndarray):
+            Array of shape (N, 6) containing the states at the solver's
+            adaptive time points. The first row is the initial state.
+        times (ndarray):
+            Array of shape (N,) containing the time in TU for each row of
+            states. The times start at zero and follow integration order.
+
+    Raises:
+        RuntimeError:
+            If the numerical integration fails.
+    """
+    sol = solve_ivp(
+        cr3bp_eom,
+        (0.0, end_time),
+        initial_state,
+        args=(mu_star,),
+        method="DOP853",
+        rtol=1e-13,
+        atol=1e-15,
+    )
+
+    if not sol.success:
+        raise RuntimeError(f"Integration failed: {sol.message}")
+
+    return sol.y.T, sol.t
 
 def constraint(free_var, mu_star, r_min=None):
     """Evaluate periodicity constraints for CR3BP symmetric periodic orbit
