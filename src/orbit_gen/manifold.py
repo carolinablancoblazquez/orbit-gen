@@ -130,6 +130,7 @@ class Manifold:
 
         self.states = None
         self.times = None
+        self.propagation_stops = None
 
         if self.verbose:
             print(f"\nGenerating {self.kind} manifold from parent orbit.\n")
@@ -249,15 +250,26 @@ class Manifold:
                 f"along the parent orbit.\n"
             )
 
-    def propagate(self, duration: float) -> None:
+    def propagate(
+        self, 
+        duration: float, 
+        *, 
+        stop_at_surface: bool = False, 
+        min_body_distance: float = 1e-4,
+    ) -> None:
         """Propagate each manifold seed for the requested duration.
+        There is an always-on numerical cutoff in DU for singularity 
+        avoidance. Enable stop_at_surface to also stop at the modeled 
+        body surfaces for collision avoidance.
 
         Stable manifolds are integrated backward in time, and unstable
         manifolds are integrated forward. Each trajectory starts at zero
         TU, measured relative to its seed.
-
+        
         Results are stored in self.states and self.times. The entry at
         index i in each list corresponds to self.seed_states[i].
+        Each entry in propagation_stops corresponds to one seed
+        and contains (body, reason, signed time in TU), or None.
 
         Args:
             duration (float):
@@ -274,10 +286,20 @@ class Manifold:
             raise ValueError("duration must be finite and positive.")
 
         end_time = -duration if self.kind == "stable" else duration
-        mu_star = self.orbit.mu_star
+        r_primary = None
+        r_secondary = None
+
+        if stop_at_surface:
+            r_primary = self.orbit.r_primary
+            r_secondary = self.orbit.r_secondary
+            if r_primary is None or r_secondary is None:
+                raise ValueError(
+                    "stop_at_surface=True requires both body radii on the parent orbit."
+                )
 
         trajectory_states = []
         trajectory_times = []
+        propagation_stops = []
 
         if self.verbose:
             direction = "backward" if self.kind == "stable" else "forward"
@@ -288,15 +310,29 @@ class Manifold:
 
         for i, seed_state in enumerate(self.seed_states):
             try:
-                states, times = eom.propagate_state(seed_state, end_time, mu_star)
+                states, times, stop = eom.propagate_state(
+                    seed_state,
+                    end_time,
+                    self.orbit.mu_star,
+                    min_body_distance=min_body_distance,
+                    r_primary=r_primary,
+                    r_secondary=r_secondary,
+                    return_stop=True,
+                )
             except RuntimeError as exc:
                 raise RuntimeError(f"Propagation failed for seed {i}: {exc}") from exc
 
             trajectory_states.append(states)
             trajectory_times.append(times)
+            propagation_stops.append(stop)
+
+            if self.verbose and stop is not None:
+                body, reason, time = stop
+                print(f"Seed {i} stopped at the {body} {reason} at {time:.6f} TU.")
 
         self.states = trajectory_states
         self.times = trajectory_times
+        self.propagation_stops = propagation_stops
 
         if self.verbose:
             print(f"Propagated {len(self.states)} manifold trajectories.\n")

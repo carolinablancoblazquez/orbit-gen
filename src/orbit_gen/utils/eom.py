@@ -178,7 +178,16 @@ def propagate(free_var, mu_star, dense=True, r_min=None, sample_times=None):
     
     return sol.sol(times).T, times
 
-def propagate_state(initial_state, end_time, mu_star):
+def propagate_state(
+    initial_state, 
+    end_time, 
+    mu_star, 
+    *,
+    min_body_distance=1e-4,
+    r_primary=None,
+    r_secondary=None,
+    return_stop=False,
+):
     """Integrate a full six-component state using the CR3BP equations of motion.
 
     The integration starts at time zero. A positive end_time propagates the
@@ -194,6 +203,12 @@ def propagate_state(initial_state, end_time, mu_star):
             relative to the initial state.
         mu_star (float):
             CR3BP mass parameter.
+        min_body_distance (float):
+            Always-on numerical cutoff in DU.
+        r_primary and r_secondary (float):
+            Optional surface radii in DU for collision avoidance.
+        return_stop (bool):
+            Turns on the returning of the reason for stopping the integration.
 
     Returns:
         states (ndarray):
@@ -202,25 +217,89 @@ def propagate_state(initial_state, end_time, mu_star):
         times (ndarray):
             Array of shape (N,) containing the time in TU for each row of
             states. The times start at zero and follow integration order.
+        With return_stop=True, also returns (body, reason, time), or None 
+        if the requested end time was reached. The reason is "surface" or 
+        "numerical_cutoff".
 
     Raises:
         RuntimeError:
             If the numerical integration fails.
     """
+    if not np.isfinite(min_body_distance) or min_body_distance <= 0:
+        raise ValueError("min_body_distance must be finite and positive.")
+
+    primary_x = -mu_star
+    secondary_x = 1.0 - mu_star
+    bodies = (
+        ("primary", primary_x, r_primary),
+        ("secondary", secondary_x, r_secondary),
+    )
+
+    def make_distance_event(center_x, stop_distance):
+        def event(t, state):
+            dx = state[0] - center_x
+            return dx**2 + state[1]**2 + state[2]**2 - stop_distance**2
+
+        event.terminal = True
+        event.direction = -1
+        return event
+
+    def guarded_rhs(t, state):
+        x, y, z = state[:3]
+        if y == 0 and z == 0 and x in (primary_x, secondary_x):
+            raise RuntimeError("Integration attempted to evaluate a body center.")
+        return cr3bp_eom(t, state, mu_star)
+
+    events = []
+    stop_details = []
+
+    for body, center_x, radius in bodies:
+        if radius is not None and (not np.isfinite(radius) or radius <= 0):
+            raise ValueError(f"The {body} radius must be finite and positive.")
+
+        if radius is not None and radius >= min_body_distance:
+            stop_distance = radius
+            reason = "surface"
+        else:
+            stop_distance = min_body_distance
+            reason = "numerical_cutoff"
+
+        event = make_distance_event(center_x, stop_distance)
+        if event(0.0, initial_state) <= 0:
+            states = np.array([initial_state], dtype=float)
+            times = np.array([0.0])
+            if return_stop:
+                return states, times, (body, reason, 0.0)
+            return states, times
+
+        events.append(event)
+        stop_details.append((body, reason))
+
     sol = solve_ivp(
-        cr3bp_eom,
+        guarded_rhs,
         (0.0, end_time),
         initial_state,
-        args=(mu_star,),
         method="DOP853",
         rtol=1e-13,
         atol=1e-15,
+        events=events,
     )
 
     if not sol.success:
         raise RuntimeError(f"Integration failed: {sol.message}")
 
-    return sol.y.T, sol.t
+    states, times = sol.y.T, sol.t
+    if not return_stop:
+        return states, times
+
+    stop = None
+    if sol.status == 1:
+        for (body, reason), event_times in zip(stop_details, sol.t_events):
+            if event_times.size:
+                stop = (body, reason, float(event_times[0]))
+                break
+
+    return states, times, stop
 
 def constraint(free_var, mu_star, r_min=None):
     """Evaluate periodicity constraints for CR3BP symmetric periodic orbit

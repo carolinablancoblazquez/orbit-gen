@@ -27,6 +27,12 @@ class Orbit:
             Full orbital period T in canonical time units (TU).
         mu_star (float):
             CR3BP mass ratio (normalized secondary mass parameter).
+        r_primary (float or None, optional):
+            Physical radius of the primary body in canonical distance units
+            (DU). Defaults to None when the radius is unavailable.
+        r_secondary (float or None, optional):
+            Physical radius of the secondary body in canonical distance units
+            (DU). Defaults to None when the radius is unavailable.
 
     Attributes:
         states (ndarray or None):
@@ -53,6 +59,9 @@ class Orbit:
         period: float,
         mu_star: float,
         canonical_units: CanonicalUnits,
+        *,
+        r_primary: float | None = None,
+        r_secondary: float | None = None,
     ):
         self.x0 = x0
         self.z0 = z0
@@ -60,6 +69,8 @@ class Orbit:
         self.period = period
         self.mu_star = mu_star
         self.canonical_units = canonical_units
+        self.r_primary = r_primary
+        self.r_secondary = r_secondary
 
         self.states = None
         self.times = None
@@ -322,7 +333,9 @@ class Orbit:
             time_days=np.sqrt(dist_km**3 / gm_total) / 86400.0,
         )
 
+        primary_radius_km = spice.bodvrd(system_config.primary, "RADII", 3)[1][0]
         secondary_radius_km = spice.bodvrd(system_config.secondary, "RADII", 3)[1][0]
+        r_primary = primary_radius_km / dist_km
         r_secondary = secondary_radius_km / dist_km
 
         corrected, error, _ = cls._correct_symmetric_orbit(
@@ -354,4 +367,6 @@ class Orbit:
             period=2.0 * half_period,
             mu_star=mu_star,
             canonical_units=canonical_units,
+            r_primary=r_primary,
+            r_secondary=r_secondary,
         )
