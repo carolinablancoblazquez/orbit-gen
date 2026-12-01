@@ -33,6 +33,6 @@ print(f"Manifold times is a list of {len(mfd.times)} arrays, one for each seed p
 print(f"Manifold states is a list of {len(mfd.states)} arrays, one for each seed propagated, each of shape {mfd.states[0].shape}\n")
 
 ax = mfd.plot(show_seeds=False)
-ax.set_title(f"{mfd.stability.capitalize()} manifold for {system} {preset}")
+ax.set_title(f"{mfd.stability.capitalize()} Manifold for {system} {preset}")
 plt.show()
 

@@ -379,7 +379,7 @@ class Manifold:
             x, y, z = self.seed_states[:, :3].T
             ax.scatter(x, y, z, color="tab:orange", s=8, label="Manifold seeds")
 
-        ax.set_title(f"{self.stability.capitalize()} manifold")
+        ax.set_title(f"{self.stability.capitalize()} Manifold")
         ax.legend()
         return ax
 
