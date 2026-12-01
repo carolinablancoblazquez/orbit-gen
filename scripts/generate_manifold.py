@@ -6,8 +6,8 @@ from orbit_gen.orbit import Orbit
 
 # ===== USER INPUTS: MODIFY AS WANTED =====
 # Orbit parameters
-system = "SE"
-preset = "L2_Lyapunov"
+system = "EM"
+preset = "L1_Northern_Halo"
 
 # Manifold parameters
 stability = "stable"
@@ -15,8 +15,7 @@ n_seeds = 100
 seed_offset = 1e-4  # DU, ref 1e-4 for EM
 branch = "both"
 eigen_index = None
-duration = 7  # TU
-
+duration = 12  # TU
 
 # ===== MANIFOLD GENERATION =====
 orbit = Orbit.from_preset(preset, system, verbose=True)
@@ -29,19 +28,7 @@ mfd = Manifold(
     eigen_index=eigen_index,
 )
 
-# Verbose
-print(f"Seed times shape is {np.shape(mfd.seed_times)}")
-print(f"Seed states shape is {np.shape(mfd.seed_states)}\n")
-
 mfd.propagate(duration)
-
-# Verbose
-print(
-    f"Manifold times is a list of {len(mfd.times)} arrays, one for each seed propagated, each of shape {mfd.times[0].shape}"
-)
-print(
-    f"Manifold states is a list of {len(mfd.states)} arrays, one for each seed propagated, each of shape {mfd.states[0].shape}\n"
-)
 
 ax = mfd.plot(show_seeds=False)
 ax.set_title(f"{mfd.stability.capitalize()} Manifold for {system} {preset}")
