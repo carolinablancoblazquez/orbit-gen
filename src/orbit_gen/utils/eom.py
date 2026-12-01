@@ -102,8 +102,8 @@ def propagate(free_var, mu_star, dense=True, r_min=None, sample_times=None):
             trajectory comes closer than r_min (DU) to the secondary body. Near
             the body's centre the integrator would otherwise crawl.
         sample_times (array_like, optional):
-            Additional times in canonical time units (TU) at which to evaluate the 
-            state and, if included, the STM. These times must lie within [0, T]. 
+            Additional times in canonical time units (TU) at which to evaluate the
+            state and, if included, the STM. These times must lie within [0, T].
             Requires dense=True.
 
     Returns:
@@ -175,13 +175,14 @@ def propagate(free_var, mu_star, dense=True, r_min=None, sample_times=None):
     )
     if sample_times is not None:
         times = np.union1d(times, sample_times)
-    
+
     return sol.sol(times).T, times
 
+
 def propagate_state(
-    initial_state, 
-    end_time, 
-    mu_star, 
+    initial_state,
+    end_time,
+    mu_star,
     *,
     min_body_distance=1e-4,
     r_primary=None,
@@ -217,8 +218,8 @@ def propagate_state(
         times (ndarray):
             Array of shape (N,) containing the time in TU for each row of
             states. The times start at zero and follow integration order.
-        With return_stop=True, also returns (body, reason, time), or None 
-        if the requested end time was reached. The reason is "surface" or 
+        With return_stop=True, also returns (body, reason, time), or None
+        if the requested end time was reached. The reason is "surface" or
         "numerical_cutoff".
 
     Raises:
@@ -238,7 +239,7 @@ def propagate_state(
     def make_distance_event(center_x, stop_distance):
         def event(t, state):
             dx = state[0] - center_x
-            return dx**2 + state[1]**2 + state[2]**2 - stop_distance**2
+            return dx**2 + state[1] ** 2 + state[2] ** 2 - stop_distance**2
 
         event.terminal = True
         event.direction = -1
@@ -300,6 +301,7 @@ def propagate_state(
                 break
 
     return states, times, stop
+
 
 def constraint(free_var, mu_star, r_min=None):
     """Evaluate periodicity constraints for CR3BP symmetric periodic orbit

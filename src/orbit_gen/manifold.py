@@ -1,33 +1,25 @@
-import warnings
-
-import astropy.units as u
 import numpy as np
-import spiceypy as spice
 
 from orbit_gen.orbit import Orbit
-from orbit_gen.family import Family
-from orbit_gen.setup.config import RunConfig
-from orbit_gen.setup.system_config import CanonicalUnits
-from orbit_gen.utils import eom, units
-from scipy.integrate import solve_ivp
+from orbit_gen.utils import eom
 
 
 class Manifold:
     """Stable or unstable manifold of a periodic CR3BP orbit.
-    
+
     Generates an approximation of the stable or unstable invariant manifold
     associated with a periodic orbit in the CR3BP.
-    
+
     The manifold is constructed by perturbing points along the parent orbit
     in the direction of a stable or unstable eigenvector of its monodromy
     matrix. The resulting trajectories are propagated backward in time for
     stable manifolds and forward in time for unstable manifolds.
-    
+
     The implementation is initially restricted to real hyperbolic
     eigendirections, corresponding to real monodromy eigenvalues with
     magnitude smaller than 1 (stable) or greater than 1 (unstable).
     Orbits without an eligible eigendirection are not supported.
-    
+
     Args:
         orbit (Orbit):
             Parent periodic orbit from which the manifold is generated.
@@ -36,7 +28,7 @@ class Manifold:
         n_seeds (int):
             Number of points sampled along one period of the parent orbit.
         seed_offset (float):
-            Initial perturbation magnitude in canonical distance units (DU), 
+            Initial perturbation magnitude in canonical distance units (DU),
             measured using the position components of the eigenvector.
         branch (str, optional):
             Manifold branch to generate: "positive", "negative", or "both".
@@ -64,7 +56,7 @@ class Manifold:
         eigenvector (ndarray):
             Associated eigenvector of shape (6,).
         verbose (bool):
-            Controls whether progress messages and intermediate results 
+            Controls whether progress messages and intermediate results
             are printed.
         seed_states (ndarray or None):
             Perturbed initial states used to generate the manifold,
@@ -83,7 +75,7 @@ class Manifold:
         times (list[ndarray] or None):
             Time arrays corresponding to the propagated trajectories.
             None until propagation is performed.
-     """
+    """
 
     def __init__(
         self,
@@ -101,17 +93,21 @@ class Manifold:
         if branch not in ("positive", "negative", "both"):
             raise ValueError("branch must be 'positive', 'negative', or 'both'.")
 
-        if (isinstance(n_seeds, (bool, np.bool_))
+        if (
+            isinstance(n_seeds, (bool, np.bool_))
             or not isinstance(n_seeds, (int, np.integer))
-            or n_seeds < 1):
+            or n_seeds < 1
+        ):
             raise ValueError("n_seeds must be a positive integer.")
 
         if not np.isfinite(seed_offset) or seed_offset <= 0:
             raise ValueError("seed_offset must be finite and positive.")
 
-        if eigen_index is not None and (isinstance(eigen_index, (bool, np.bool_))
+        if eigen_index is not None and (
+            isinstance(eigen_index, (bool, np.bool_))
             or not isinstance(eigen_index, (int, np.integer))
-            or eigen_index < 0):
+            or eigen_index < 0
+        ):
             raise ValueError("eigen_index must be a non-negative integer or None.")
 
         self.orbit = orbit
@@ -135,7 +131,9 @@ class Manifold:
         if self.verbose:
             print(f"\nGenerating {self.stability} manifold from parent orbit.\n")
 
-        self._sample_times = np.linspace(0, self.orbit.period, self.n_seeds, endpoint=False)
+        self._sample_times = np.linspace(
+            0, self.orbit.period, self.n_seeds, endpoint=False
+        )
         self._setup_eigendirection()
         self._generate_seeds()
 
@@ -157,8 +155,10 @@ class Manifold:
         eigenvalues, eigenvectors = np.linalg.eig(self.orbit.monodromy)
 
         if self.verbose:
-            print(f"Monodromy matrix eigenvalues:\n"
-                f"{np.array2string(eigenvalues, precision=6)}\n")
+            print(
+                f"Monodromy matrix eigenvalues:\n"
+                f"{np.array2string(eigenvalues, precision=6)}\n"
+            )
 
         tol = 1e-8
         real_mask = np.abs(eigenvalues.imag) < tol
@@ -172,9 +172,7 @@ class Manifold:
         indices = np.where(mask)[0]
 
         if len(indices) == 0:
-            raise ValueError(
-                f"No real {self.stability} eigendirection found."
-            )
+            raise ValueError(f"No real {self.stability} eigendirection found.")
 
         if self.eigen_index is None:
             # Automatically select the strongest stable/unstable mode
@@ -195,8 +193,10 @@ class Manifold:
 
         if self.verbose:
             print(f"Selected eigenvalue (real part): {self.eigenvalue:.6g}")
-            print(f"Corresponding eigenvector (real part) at the parent orbit's initial state:\n"
-                f"{np.array2string(self.eigenvector, precision=6)}\n")
+            print(
+                f"Corresponding eigenvector (real part) at the parent orbit's initial state:\n"
+                f"{np.array2string(self.eigenvector, precision=6)}\n"
+            )
 
     def _generate_seeds(self):
         """Generate perturbed initial states along the parent orbit.
@@ -224,9 +224,7 @@ class Manifold:
             direction = stm @ self.eigenvector
             norm = np.linalg.norm(direction[:3])
             if not np.isfinite(norm) or norm == 0:
-                raise ValueError(
-                    "Cannot normalize the transported eigendirection."
-                )
+                raise ValueError("Cannot normalize the transported eigendirection.")
             direction = direction / norm
             delta_state = self.seed_offset * direction
 
@@ -251,21 +249,21 @@ class Manifold:
             )
 
     def propagate(
-        self, 
-        duration: float, 
-        *, 
-        stop_at_surface: bool = False, 
+        self,
+        duration: float,
+        *,
+        stop_at_surface: bool = False,
         min_body_distance: float = 1e-4,
     ) -> None:
         """Propagate each manifold seed for the requested duration.
-        There is an always-on numerical cutoff in DU for singularity 
-        avoidance. Enable stop_at_surface to also stop at the modeled 
+        There is an always-on numerical cutoff in DU for singularity
+        avoidance. Enable stop_at_surface to also stop at the modeled
         body surfaces for collision avoidance.
 
         Stable manifolds are integrated backward in time, and unstable
         manifolds are integrated forward. Each trajectory starts at zero
         TU, measured relative to its seed.
-        
+
         Results are stored in self.states and self.times. The entry at
         index i in each list corresponds to self.seed_states[i].
         Each entry in propagation_stops corresponds to one seed
@@ -368,7 +366,9 @@ class Manifold:
         for i, trajectory in enumerate(self.states):
             x, y, z = trajectory[:, :3].T
             ax.plot(
-                x, y, z,
+                x,
+                y,
+                z,
                 color="tab:red",
                 alpha=0.5,
                 linewidth=0.5,
@@ -417,4 +417,3 @@ class Manifold:
     #     )
 
     # def find_transfer_candidates(self):
-        
