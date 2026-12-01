@@ -31,11 +31,11 @@ class Manifold:
     Args:
         orbit (Orbit):
             Parent periodic orbit from which the manifold is generated.
-        kind (str):
+        stability (str):
             Type of manifold to generate: "stable" or "unstable".
         n_seeds (int):
             Number of points sampled along one period of the parent orbit.
-        epsilon (float):
+        seed_offset (float):
             Initial perturbation magnitude in canonical distance units (DU), 
             measured using the position components of the eigenvector.
         branch (str, optional):
@@ -51,11 +51,11 @@ class Manifold:
     Attributes:
         orbit (Orbit):
             Parent periodic orbit.
-        kind (str):
+        stability (str):
             Stable or unstable manifold type.
         n_seeds (int):
             Number of sampled points along the parent orbit.
-        epsilon (float):
+        seed_offset (float):
             Initial spatial perturbation magnitude in DU.
         branch (str):
             Selected manifold branch or branches.
@@ -88,15 +88,15 @@ class Manifold:
     def __init__(
         self,
         orbit: Orbit,
-        kind: str,
+        stability: str,
         n_seeds: int,
-        epsilon: float,
+        seed_offset: float,
         branch: str = "both",
         eigen_index: int | None = None,
         verbose: bool = True,
     ):
-        if kind not in ("stable", "unstable"):
-            raise ValueError("kind must be 'stable' or 'unstable'.")
+        if stability not in ("stable", "unstable"):
+            raise ValueError("stability must be 'stable' or 'unstable'.")
 
         if branch not in ("positive", "negative", "both"):
             raise ValueError("branch must be 'positive', 'negative', or 'both'.")
@@ -106,8 +106,8 @@ class Manifold:
             or n_seeds < 1):
             raise ValueError("n_seeds must be a positive integer.")
 
-        if not np.isfinite(epsilon) or epsilon <= 0:
-            raise ValueError("epsilon must be finite and positive.")
+        if not np.isfinite(seed_offset) or seed_offset <= 0:
+            raise ValueError("seed_offset must be finite and positive.")
 
         if eigen_index is not None and (isinstance(eigen_index, (bool, np.bool_))
             or not isinstance(eigen_index, (int, np.integer))
@@ -115,9 +115,9 @@ class Manifold:
             raise ValueError("eigen_index must be a non-negative integer or None.")
 
         self.orbit = orbit
-        self.kind = kind
+        self.stability = stability
         self.n_seeds = n_seeds
-        self.epsilon = epsilon
+        self.seed_offset = seed_offset
         self.branch = branch
         self.eigen_index = eigen_index
         self.verbose = verbose
@@ -133,7 +133,7 @@ class Manifold:
         self.propagation_stops = None
 
         if self.verbose:
-            print(f"\nGenerating {self.kind} manifold from parent orbit.\n")
+            print(f"\nGenerating {self.stability} manifold from parent orbit.\n")
 
         self._sample_times = np.linspace(0, self.orbit.period, self.n_seeds, endpoint=False)
         self._setup_eigendirection()
@@ -164,7 +164,7 @@ class Manifold:
         real_mask = np.abs(eigenvalues.imag) < tol
         magnitude = np.abs(eigenvalues)
 
-        if self.kind == "stable":
+        if self.stability == "stable":
             mask = real_mask & (magnitude < 1 - tol)
         else:
             mask = real_mask & (magnitude > 1 + tol)
@@ -173,12 +173,12 @@ class Manifold:
 
         if len(indices) == 0:
             raise ValueError(
-                f"No real {self.kind} eigendirection found."
+                f"No real {self.stability} eigendirection found."
             )
 
         if self.eigen_index is None:
             # Automatically select the strongest stable/unstable mode
-            if self.kind == "stable":
+            if self.stability == "stable":
                 i = indices[np.argmin(magnitude[indices])]
             else:
                 i = indices[np.argmax(magnitude[indices])]
@@ -187,7 +187,7 @@ class Manifold:
             if i not in indices:
                 raise ValueError(
                     "Selected eigen_index is not an eligible "
-                    f"{self.kind} eigendirection."
+                    f"{self.stability} eigendirection."
                 )
 
         self.eigenvalue = float(eigenvalues[i].real)
@@ -207,7 +207,7 @@ class Manifold:
         and/or negative perturbations.
 
         The transported eigenvectors are normalized using
-        their position components so that epsilon represents
+        their position components so that seed_offset represents
         the initial position displacement in DU.
 
         Stores results in self.seed_states and self.seed_times.
@@ -228,7 +228,7 @@ class Manifold:
                     "Cannot normalize the transported eigendirection."
                 )
             direction = direction / norm
-            delta_state = self.epsilon * direction
+            delta_state = self.seed_offset * direction
 
             # Positive branch
             if self.branch in ("positive", "both"):
@@ -285,7 +285,7 @@ class Manifold:
         if not np.isfinite(duration) or duration <= 0:
             raise ValueError("duration must be finite and positive.")
 
-        end_time = -duration if self.kind == "stable" else duration
+        end_time = -duration if self.stability == "stable" else duration
         r_primary = None
         r_secondary = None
 
@@ -302,9 +302,9 @@ class Manifold:
         propagation_stops = []
 
         if self.verbose:
-            direction = "backward" if self.kind == "stable" else "forward"
+            direction = "backward" if self.stability == "stable" else "forward"
             print(
-                f"Propagating {len(self.seed_states)} {self.kind} manifold seeds "
+                f"Propagating {len(self.seed_states)} {self.stability} manifold seeds "
                 f"{direction} for {duration:g} TU..."
             )
 
@@ -379,7 +379,7 @@ class Manifold:
             x, y, z = self.seed_states[:, :3].T
             ax.scatter(x, y, z, color="tab:orange", s=8, label="Manifold seeds")
 
-        ax.set_title(f"{self.kind.capitalize()} manifold")
+        ax.set_title(f"{self.stability.capitalize()} manifold")
         ax.legend()
         return ax
 
@@ -412,8 +412,8 @@ class Manifold:
     # def __repr__(self):
     #     """Return a summary of the manifold configuration."""
     #     return (
-    #         f"Manifold(kind={self.kind}, branch={self.branch}, "
-    #         f"n_seeds={self.n_seeds}, epsilon={self.epsilon:.2e})"
+    #         f"Manifold(stability={self.stability}, branch={self.branch}, "
+    #         f"n_seeds={self.n_seeds}, seed_offset={self.seed_offset:.2e})"
     #     )
 
     # def find_transfer_candidates(self):
