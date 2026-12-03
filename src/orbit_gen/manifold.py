@@ -361,7 +361,7 @@ class Manifold:
         fig = plt.figure()
         ax = fig.add_subplot(projection="3d")
 
-        self.orbit.plot(ax=ax)
+        self.orbit.plot(ax=ax, color="black", linewidth=1.0, zorder=10)
 
         for i, trajectory in enumerate(self.states):
             x, y, z = trajectory[:, :3].T
@@ -372,7 +372,6 @@ class Manifold:
                 color="tab:red",
                 alpha=0.5,
                 linewidth=0.5,
-                label="Manifold trajectories" if i == 0 else None,
             )
 
         if show_seeds:
@@ -383,38 +382,3 @@ class Manifold:
         ax.set_title(f"{self.stability.capitalize()} Manifold")
         ax.legend()
         return ax
-
-    # def intersect_plane(self, axis: str, value: float):
-    #     """Find intersections of manifold trajectories with a plane.
-
-    #     Args:
-    #         axis (str):
-    #             Coordinate defining the plane: "x", "y", or "z".
-    #         value (float):
-    #             Plane coordinate in canonical distance units (DU).
-
-    #     Returns:
-    #         Results containing the intersection states and times.
-    #         The output structure remains to be defined.
-    #     """
-    #     # TODO: Detect plane crossings and interpolate crossing states.
-    #     raise NotImplementedError
-
-    # def save(self, path):
-    #     """Save manifold configuration and trajectories to an NPZ file.
-
-    #     Args:
-    #         path (str or pathlib.Path):
-    #             Destination file path for the .npz archive.
-    #     """
-    #     # TODO: Define the archive structure and save the results.
-    #     raise NotImplementedError
-
-    # def __repr__(self):
-    #     """Return a summary of the manifold configuration."""
-    #     return (
-    #         f"Manifold(stability={self.stability}, branch={self.branch}, "
-    #         f"n_seeds={self.n_seeds}, seed_offset={self.seed_offset:.2e})"
-    #     )
-
-    # def find_transfer_candidates(self):
