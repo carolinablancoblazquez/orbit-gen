@@ -127,3 +127,34 @@ class RunConfig:
             show_plots=data.get("show_plots", False),
             verbose=data.get("verbose", True),
         )
+
+@dataclass
+class ManifoldRunConfig:
+    """Configuration for generating a manifold from an orbit family."""
+
+    family: RunConfig
+    orbit_index: int
+    stability: str
+    n_seeds: int
+    seed_offset: float
+    duration: float
+    branch: str = "both"
+    eigen_index: int | None = None
+
+    @classmethod
+    def from_yaml(cls, yaml_path: str | Path) -> "ManifoldRunConfig":
+        """Load the family and manifold settings from the same YAML file."""
+        yaml_path = Path(yaml_path)
+        with yaml_path.open(encoding="utf-8") as stream:
+            data = yaml.safe_load(stream)
+
+        return cls(
+            family=RunConfig.from_yaml(yaml_path),
+            orbit_index=data["orbit_index"],
+            stability=data["stability"],
+            n_seeds=data["n_seeds"],
+            seed_offset=data["seed_offset"],
+            duration=data["duration"],
+            branch=data.get("branch", "both"),
+            eigen_index=data.get("eigen_index"),
+        )
