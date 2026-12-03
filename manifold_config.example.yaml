@@ -1,0 +1,30 @@
+# CR3BP Manifold Configuration
+# ---------------------------------------
+# system: "EM" for Earth-Moon, "SE" for Sun-Earth
+# preset: Name from presets.py
+
+# NOTE: The scripts in scripts/ read "manifold_config.yaml" from the repository
+# root. Please create the file using this template.
+
+# Orbit Family
+system: EM
+preset: L1_Northern_Halo
+
+# Continuation Parameters
+max_iter: 100
+eps: 1.0e-10
+step: 0.01
+max_solutions: 20
+max_period_days: .inf
+
+# Parent Orbit
+orbit_index: 0                   # Index into the generated family
+
+# Manifold
+stability: "stable"              # Stable or unstable
+n_seeds: 100                     # Number of sampled phases on the parent orbit
+seed_offset: 1.0e-4              # Initial position offset in DU
+branch: "both"                   # Positive, negative, or both
+eigen_index: null                # Automatically select the eigendirection
+duration: 10                     # Positive duration in TU. Stable runs propagate backward.
+show_plots: true

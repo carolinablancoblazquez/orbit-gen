@@ -26,3 +26,4 @@ __pycache__/
 
 # User Input
 orbit_config.yaml
+manifold_config.yaml

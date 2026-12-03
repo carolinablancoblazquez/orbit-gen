@@ -1,35 +1,37 @@
-import matplotlib.pyplot as plt
-import numpy as np
+from pathlib import Path
 
+from orbit_gen.family import Family
 from orbit_gen.manifold import Manifold
-from orbit_gen.orbit import Orbit
+from orbit_gen.setup.config import ManifoldRunConfig
 
-# ===== USER INPUTS: MODIFY AS WANTED =====
-# Orbit parameters
-system = "EM"
-preset = "L1_Northern_Halo"
+CONFIG_PATH = Path(__file__).resolve().parent.parent / "manifold_config.yaml"
 
-# Manifold parameters
-stability = "stable"
-n_seeds = 100
-seed_offset = 1e-4  # DU, ref 1e-4 for EM
-branch = "both"
-eigen_index = None
-duration = 12  # TU
+cfg = ManifoldRunConfig.from_yaml(CONFIG_PATH)
+family = Family(cfg.family)
 
-# ===== MANIFOLD GENERATION =====
-orbit = Orbit.from_preset(preset, system, verbose=True)
-mfd = Manifold(
-    orbit=orbit,
-    stability=stability,
-    n_seeds=n_seeds,
-    seed_offset=seed_offset,
-    branch=branch,
-    eigen_index=eigen_index,
+if not 0 <= cfg.orbit_index < len(family.orbits):
+    raise ValueError(
+        f"orbit_index={cfg.orbit_index} is out of range. "
+        f"The family generated {len(family.orbits)} orbits."
+    )
+
+manifold = Manifold(
+    orbit=family.orbits[cfg.orbit_index],
+    stability=cfg.stability,
+    n_seeds=cfg.n_seeds,
+    seed_offset=cfg.seed_offset,
+    branch=cfg.branch,
+    eigen_index=cfg.eigen_index,
+    verbose=cfg.family.verbose,
 )
+manifold.propagate(cfg.duration)
 
-mfd.propagate(duration)
+if cfg.family.show_plots:
+    from matplotlib import pyplot as plt
 
-ax = mfd.plot(show_seeds=False)
-ax.set_title(f"{mfd.stability.capitalize()} Manifold for {system} {preset}")
-plt.show()
+    ax = manifold.plot(show_seeds=False)
+    ax.set_title(f"{manifold.stability.capitalize()} Manifold for {family.cfg.ic.name}")
+    plt.show()
+
+
+
